@@ -1,6 +1,7 @@
 import {
   readGraph,
   filterGraph,
+  pendingRequests,
   live,
   key,
   H,
@@ -227,7 +228,7 @@ export function install(api) {
     <aside class="usage explorer" hidden><div class="bar"><strong class="explorer-title">Project</strong>${button("explorer", "close", "Close project explorer")}</div><div class="explorer-report"></div></aside>
     <aside class="usage machines" hidden><div class="bar"><button class="machine-back" data-action="machinesBack" title="All machines" aria-label="All machines" hidden>${svg("back")}</button><strong class="machine-title">Machines</strong>${button("machines", "close", "Close machines")}</div><div class="machine-report"></div></aside>
     <aside class="usage quota" hidden><div class="bar"><strong>Usage</strong><button data-action="nativeUsage">Open T3 Usage ${svg("jump")}</button><button data-action="refresh" title="Refresh usage" aria-label="Refresh usage" hidden>${svg("refresh")}</button>${button("usage", "close", "Close usage")}</div><div class="report-modes"><button data-mode="weekly" aria-pressed="true">Limits</button><button data-mode="activity" aria-pressed="false">Activity</button><button data-mode="limits" aria-pressed="false">By machine</button></div><div class="report"></div></aside>
-    <aside class="usage attention" hidden><div class="bar">Needs input ${button("attention", "close", "Close requests")}</div><div class="requests"></div></aside>
+    <aside class="usage attention" hidden><div class="bar"><strong>Needs input</strong><small>All machines</small>${button("attention", "close", "Close requests")}</div><div class="requests"></div></aside>
     <div class="pop-scrim" hidden></div>
     <div class="notice" role="status" hidden></div>
     <div class="empty" hidden><strong></strong><button data-action="recent">Show last 7 days</button></div>
@@ -726,6 +727,8 @@ export function install(api) {
   // Where each card and machine first landed in the automatic layout, so a
   // change of status never reshuffles the board.
   const slots = new Map();
+  // Where each request first appeared in the Needs input list.
+  const requestOrder = new Map();
   function markRead(n) {
     if (!n?.unread) return;
     state.seen[n.id] = n.completed;
@@ -1002,7 +1005,7 @@ export function install(api) {
       // Live shows only what is running: pins wait in Home. Cards on their
       // way out and the one behind a quick view or popover stay either way.
       const passing = new Set([...leaving.keys(), ...departures.keys()]);
-      if (peek?.id) passing.add(peek.id);
+      if (peek?.hold) passing.add(peek.id);
       if (pop?.owner) passing.add(pop.owner);
       const hold = scope === "live" ? passing : new Set([...pins, ...passing]);
       const show = (ids, within = scope) =>
@@ -1064,9 +1067,7 @@ export function install(api) {
           n.state === "Running" &&
           (!machine.value || machine.value === n.env),
       ).length;
-      const pending = [...filtered.visible.values()].filter(
-        (n) => !n.context && online.has(n.env) && n.attention,
-      );
+      const pending = pendingRequests(graph, requestOrder);
       const attention = $(".attention");
       if (!pending.length) attention.hidden = true;
       fresh = [...filtered.visible.values()]
@@ -1074,7 +1075,7 @@ export function install(api) {
         .map((n) => n.id);
       update(
         $(".summary"),
-        `${svg("spark")}<span>${working} running</span>${fresh.length ? `<button class="news" data-action="news" title="Show new threads"><i></i>${fresh.length} new</button>` : ""}${pending.length ? `<button data-action="attention" aria-expanded="${!attention.hidden}">${pending.length} need${pending.length === 1 ? "s" : ""} input ${svg("expand")}</button>` : ""}<small>${online.size} of ${graph.hosts.length} online</small>`,
+        `${svg("spark")}<span>${working} running</span>${fresh.length ? `<button class="news" data-action="news" title="Show new threads"><i></i>${fresh.length} new</button>` : ""}${pending.length ? `<button data-action="attention" aria-expanded="${!attention.hidden}" title="On all machines">${pending.length} need${pending.length === 1 ? "s" : ""} input ${svg("expand")}</button>` : ""}<small>${online.size} of ${graph.hosts.length} online</small>`,
       );
       update(
         $(".requests"),
@@ -1087,11 +1088,11 @@ export function install(api) {
               )
               .join(""),
       );
+      // A request opens its thread even when the canvas filters its card out.
       $(".requests").onclick = (e) => {
-        const n = filtered.visible.get(
-          e.target.closest("button")?.dataset.thread,
-        );
-        if (n?.attention) {
+        const id = e.target.closest("button")?.dataset.thread;
+        const n = pending.find((p) => p.id === id);
+        if (n) {
           const from = e.target.closest("button").getBoundingClientRect();
           $(".attention").hidden = true;
           openPeek(n, from);
@@ -2810,6 +2811,9 @@ export function install(api) {
     }
     peek.id = n.id;
     peek.from = from;
+    // The card behind the quick view stays while it's open. A thread the
+    // canvas filters out isn't brought onto it: filters and layout stay.
+    peek.hold = !!(arranged?.keep || arranged?.filtered.visible)?.has(n.id);
     const bar = $(".peek-bar");
     bar.querySelector("strong").textContent = n.title;
     bar.querySelector("small").textContent = [n.host, n.project]

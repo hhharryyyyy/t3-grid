@@ -34,7 +34,7 @@ The installer keeps the source at `~/.t3/frontend-src/fleet` and installs an upd
 - Click a project's name, on its frame or on a card, to see everywhere it lives: its folder on each machine and the worktrees its open sessions use, whether anything there is uncommitted, and which sessions work in each. Commit from those sessions in T3 Code.
 - Turn on **Projects** to group threads in project frames. **Home** shows your open threads, news and anything running. **Live** shows only what is running or waiting on you. **7d** adds everything from the last week. You can also filter by machine.
 - Press **⌘N** anywhere on the board to start a new session. In the draft, **⌘↵** starts it in the background and leaves a fresh draft for the next one.
-- Threads that finished or failed since you last read them glow and show **New** and a bell until you open them or dismiss the bell. This follows T3's "Done" label. Settled threads stay off the canvas. **Needs input** shows threads waiting for a question or approval.
+- Threads that finished or failed since you last read them glow and show **New** and a bell until you open them or dismiss the bell. This follows T3's "Done" label. Settled threads stay off the canvas. **Needs input** lists every thread waiting for a question or approval on any online machine, including ones the canvas filters out or hides. Click one to open it; the canvas stays as it was.
 
 ## How to get your usage display right
 

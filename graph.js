@@ -215,6 +215,22 @@ export function readGraph(api, projections = new Map()) {
   return { hosts, nodes };
 }
 
+// Every thread waiting on you that you can answer now: on any online machine,
+// whatever the canvas's scope, search, machine filter or shelf hides. `order`
+// keeps each request where it first appeared, so the list never reshuffles
+// while you work through it; an answered request gives up its place.
+export function pendingRequests({ hosts, nodes }, order = new Map()) {
+  const online = new Set(hosts.filter((h) => h.online).map((h) => h.id));
+  const list = [...nodes.values()].filter(
+    (n) => n.attention && online.has(n.env),
+  );
+  const ids = new Set(list.map((n) => n.id));
+  for (const id of order.keys()) if (!ids.has(id)) order.delete(id);
+  let next = Math.max(-1, ...order.values()) + 1;
+  for (const n of list) if (!order.has(n.id)) order.set(n.id, next++);
+  return list.sort((a, b) => order.get(a.id) - order.get(b.id));
+}
+
 // Every open (unsettled) thread is on the board, plus anything running or
 // with news. `hidden` threads, and their subagents, wait in the shelf
 // instead. Pinned threads always show.

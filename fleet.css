@@ -1958,6 +1958,12 @@
   left: 22px;
   right: auto;
 }
+#t3-fleet .attention .bar small {
+  margin: 0 auto 0 8px;
+  color: var(--fleet-muted);
+  font-size: 12px;
+  font-weight: 450;
+}
 #t3-fleet .requests {
   overflow: auto;
   padding: 6px;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readGraph, layout, filterGraph, key, H } from "../graph.js";
+import { readGraph, layout, filterGraph, pendingRequests, key, H } from "../graph.js";
 const now = Date.now();
 function load(rows, details = new Map()) {
   return readGraph(
@@ -239,4 +239,84 @@ test("a settled parent stays off the board; subagents still bring theirs", () =>
   assert.equal(filterGraph(d, "home", "", now).visible.get(key("A", "owner")).context, true);
   // Pinned, the settled parent shows and the child hangs off it again.
   assert.deepEqual(ids(filterGraph(d, "home", "", now, "", new Set([key("A", "settled")]))), ["child", "owner", "settled", "sub"]);
+});
+
+test("requests cover every online machine, whatever the canvas shows, in a stable order", () => {
+  const hosts = [
+    ["A", "MacBook Pro", "connected"],
+    ["B", "Build server", "connected"],
+    ["C", "Laptop", "disconnected"],
+  ];
+  const rows = [
+    { environmentId: "A", id: "q1", title: "Pick a schema", hasPendingUserInput: true },
+    { environmentId: "B", id: "same", projectId: 2, title: "Deploy", hasPendingApprovals: true },
+    { environmentId: "A", id: "same", title: "Same id, other machine", hasPendingUserInput: true },
+    { environmentId: "C", id: "away", title: "Offline question", hasPendingUserInput: true },
+    { environmentId: "A", id: "busy", title: "Just running" },
+    // Settled and snoozed threads still wait on you while T3 shows a question.
+    { environmentId: "B", id: "settled", title: "Settled", hasPendingUserInput: true, settledAt: new Date(now).toISOString() },
+  ];
+  const read = () =>
+    readGraph({
+      store: { get: (x) => x },
+      machines: {
+        environmentsAtom: hosts.map(([environmentId, environmentLabel, connectionState]) => ({
+          environmentId,
+          environmentLabel,
+          connectionState,
+        })),
+      },
+      projects: {
+        projectsAtom: [
+          { environmentId: "A", id: 1, title: "Example" },
+          { environmentId: "B", id: 2, title: "Infra" },
+        ],
+      },
+      threads: {
+        visibleThreadShellsAtom: rows.map((r) => ({
+          projectId: 1,
+          updatedAt: new Date(now).toISOString(),
+          latestRun: { status: "running", runId: "r" },
+          ...r,
+        })),
+      },
+      status: () => "working",
+    });
+  const order = new Map();
+  const ids = (graph) => pendingRequests(graph, order).map((n) => n.id);
+  let graph = read();
+  assert.deepEqual(ids(graph), [
+    key("A", "q1"),
+    key("B", "same"),
+    key("A", "same"),
+    key("B", "settled"),
+  ]);
+  const [first, second] = pendingRequests(graph, order);
+  assert.deepEqual(
+    [first.host, first.project, first.attention, first.ref],
+    ["MacBook Pro", "Example", "Question awaiting your answer", { environmentId: "A", threadId: "q1" }],
+  );
+  assert.deepEqual(
+    [second.host, second.project, second.attention],
+    ["Build server", "Infra", "Approval requested"],
+  );
+  // The canvas can hide all of them: another machine, a search, the shelf,
+  // Live. The list doesn't follow.
+  const canvas = filterGraph(graph, "live", "nothing matches", now, "B", new Set(), new Map(), new Set([key("B", "same")]));
+  assert.equal(canvas.visible.size, 0);
+  assert.equal(ids(graph).length, 4);
+  // A new request joins the end; a thread that changes keeps its place.
+  rows.push({ environmentId: "B", id: "late", title: "Late", hasPendingUserInput: true });
+  rows[0].title = "Renamed";
+  rows[0].updatedAt = new Date(now + 1000).toISOString();
+  assert.deepEqual(ids(read()).slice(-2), [key("B", "settled"), key("B", "late")]);
+  assert.equal(pendingRequests(read(), order)[0].title, "Renamed");
+  // Answered, it leaves; asked again, it comes back at the end.
+  rows[0].hasPendingUserInput = false;
+  assert.equal(ids(read()).includes(key("A", "q1")), false);
+  rows[0].hasPendingUserInput = true;
+  assert.equal(ids(read()).at(-1), key("A", "q1"));
+  // The machine comes back online: its request joins too.
+  hosts[2][2] = "connected";
+  assert.equal(ids(read()).at(-1), key("C", "away"));
 });

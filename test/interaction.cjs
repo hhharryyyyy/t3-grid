@@ -56,7 +56,7 @@ install({
   newThread:(ref,o)=>{window.started=ref;window.startOptions=o;return Promise.resolve({draftId:'d1',threadId:'new'+(++window.sessionCount)})},
   scratch:async env=>({environmentId:env,id:'scratch-'+env}),
 store:{get:a=>a,subscribe:(a,fn)=>{const listener=()=>fn();notify.add(listener);return ()=>notify.delete(listener)}},projects:{projectsAtom:[{environmentId:'A',id:0,title:'T3 Code',workspaceRoot:'/example'},...Array.from({length:10},(_,i)=>({environmentId:'B',id:'r'+i,title:'Repo '+(i+1),workspaceRoot:'/srv/repo-'+(i+1)}))]},machines:{environmentsAtom:hosts},threads:{visibleThreadShellsAtom:rows},config:{usageSummary:q=>{reports.push(q);return q.environmentId==="C"?{_tag:"Failure"}:{_tag:"Success",value:{sources:[{status:"ok"}]}}},liveHostResources:()=>load,configValueAtom:()=>({settings:{enableDeviceSupport:true},environment:{platform:{os:'darwin'}},providers:[{instanceId:'Codex',displayName:'Codex',enabled:true,isAvailable:true,status:'ready',models:[{slug:'gpt-6.3-astra',name:'GPT 6.3 Astra',isDefault:true},{slug:'gpt-6.3-mini',name:'GPT 6.3 Mini'}],usageLimits:{windows:[{label:'Weekly',usedPercent:35}]}},{instanceId:'claudeAgent',displayName:'Claude',enabled:true,isAvailable:true,status:'ready',models:[{slug:'claude-opus-5-5',name:'Opus 5.5'}]},{instanceId:'off',displayName:'Off',enabled:false,models:[{slug:'x'}]}]})},git:{status:()=>({_tag:'Success',value:{refName:'main',pr:{number:125,state:'open',title:'Feature'},workingTree:{files:[{path:'src/board.ts',insertions:9,deletions:1}],insertions:9,deletions:1}}})},detail:{threadAtom:({threadId})=>threadId==='6'?{projection:{providerThreads:[],visibleTurnItems:[{item:{type:'user_message',text:'Add step images to the recipe details page and keep the layout tidy on small screens.'}},...Array.from({length:3},(_,i)=>({item:{type:'assistant_message',text:'Update '+(i+1)+': '+'The isolated check caught a few changes that landed in the wrong place while I was separating the files. '.repeat(3)}}))]}}:({projection:{providerThreads:[{id:threadId,contextUsage:{usedTokens:24000,maxTokens:128000}}],visibleTurnItems:[{item:{type:'command_execution',input:'echo '+threadId,output:'output for '+threadId+(threadId==='3'?'\\n  ➜  Local:   http://localhost:5180/':'')}}]}})},status:t=>t.hasPendingUserInput?'input':t.id==='3'?'limited':(['6','7','8','9'].includes(t.id)||t.idle)?'idle':'working',router:{state:{location:{href:'/start'}},navigate:r=>{navs.push(r);if(r.params)window.destination=r.params}}});
-window.rows=rows;
+window.rows=rows;window.hosts=hosts;
 </script></body></html>`;
 (async () => {
   const browser = await chromium.launch({
@@ -191,6 +191,63 @@ window.rows=rows;
     });
     await page.locator(".summary button").waitFor({ state: "detached" });
     assert.equal(await page.locator(".attention").isVisible(), false);
+    // Requests come from every online machine, whatever the canvas shows: a
+    // machine filter, a thread hidden on the shelf. Opening one leaves the
+    // canvas as it was.
+    {
+      const requests = page.locator(".requests button");
+      const titles = () => requests.locator("strong").allTextContents();
+      const cards = () => page.locator(".node strong").allTextContents();
+      await page.evaluate(() => {
+        hosts[2].connectionState = "connected";
+        rows.push({id:'away',title:'Question on the idle server',source:{},environmentId:'C',projectId:0,modelSelection:{model:'m'},updatedAt:new Date().toISOString(),latestRun:{status:'running'},lineage:{},hasPendingUserInput:true});
+        rows[4].hasPendingApprovals = true;
+        rows[6].hasPendingUserInput = true;
+        notify.forEach((f) => f());
+      });
+      await page.getByLabel("Filter by machine").selectOption("A");
+      await page.getByText("3 need input").click();
+      assert.equal(await page.locator(".attention .bar").textContent(), "Needs inputAll machines");
+      assert.deepEqual(await titles(), ["Profile the new dashboard", "Write release notes", "Question on the idle server"]);
+      assert.deepEqual(await requests.locator("span").allTextContents(), ["Approval requested", "Question awaiting your answer", "Question awaiting your answer"]);
+      assert.deepEqual(await requests.locator("small").allTextContents(), ["Build server", "MacBook Pro · T3 Code", "Idle server"]);
+      // An offline machine's requests wait until it is back.
+      await page.evaluate(() => {
+        hosts[2].connectionState = "disconnected";
+        notify.forEach((f) => f());
+      });
+      await page.waitForFunction(() => document.querySelectorAll(".requests button").length === 2);
+      await page.getByText("2 need input").waitFor();
+      const canvas = await cards();
+      assert.ok(!canvas.includes("Profile the new dashboard") && !canvas.includes("Write release notes"));
+      await requests.filter({ hasText: "Profile the new dashboard" }).click();
+      await page.locator(".peek-frame").waitFor();
+      assert.deepEqual(await page.evaluate(() => window.destination), { environmentId: "B", threadId: "4" });
+      assert.equal(await page.locator(".peek-bar strong").textContent(), "Profile the new dashboard");
+      await page.waitForTimeout(200);
+      assert.deepEqual(await cards(), canvas, "the filtered-out card isn't pulled onto the canvas");
+      await page.getByLabel("Close quick view").click();
+      await page.locator(".peek-frame").waitFor({ state: "hidden" });
+      assert.equal(await page.getByLabel("Filter by machine").inputValue(), "A");
+      assert.deepEqual(await cards(), canvas);
+      // The hidden thread opens too, and stays on the shelf.
+      await page.getByText("2 need input").click();
+      await requests.filter({ hasText: "Write release notes" }).click();
+      await page.locator(".peek-frame").waitFor();
+      assert.deepEqual(await page.evaluate(() => window.destination), { environmentId: "A", threadId: "6" });
+      await page.getByLabel("Close quick view").click();
+      await page.locator(".peek-frame").waitFor({ state: "hidden" });
+      assert.deepEqual(await cards(), canvas);
+      await page.evaluate(() => {
+        rows.splice(rows.findIndex((r) => r.id === "away"), 1);
+        hosts[2].connectionState = "connected";
+        rows[4].hasPendingApprovals = false;
+        rows[6].hasPendingUserInput = false;
+        notify.forEach((f) => f());
+      });
+      await page.locator(".summary button", { hasText: "need" }).waitFor({ state: "detached" });
+      await page.getByLabel("Filter by machine").selectOption("");
+    }
     assert.equal(await page.evaluate(() => window.feeds), 0);
     await root.getByLabel(/View browser/).click();
     await page.locator(".screen canvas").waitFor();
