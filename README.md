@@ -4,23 +4,21 @@ Fleet adds a live canvas to T3 Code, showing agent threads across your connected
 
 ![Fleet canvas with linked agent sessions](docs/canvas.png)
 
-## What's new in 1.3
+## Start with decisions
 
-![Grid 1.3 for T3 Code: chat in the grid, waiting threads glow blue, Home, Live and 7d, a new session from anywhere with ⌘N, and cards that snap to chat size](docs/grid-1.3.jpg)
+This fork of [Fleet](https://github.com/Lxvi101/t3-grid) supports T3 Code Nightly on macOS. Open **Needs input** to see questions and approvals across connected machines, including hidden threads. Select a request to open its chat. Close it to return to the same filters and layout. Use **Live** to check running work and **Home** to review new results.
 
-Details are in the [1.3 release notes](https://github.com/Lxvi101/t3-grid/releases/tag/v1.3.0). Earlier: [1.2](https://github.com/Lxvi101/t3-grid/releases/tag/v1.2.0).
+## Build on macOS
 
-## Install
-
-You need macOS, Git, and a signed **T3 Code (Beta)** app with **View → Use Custom Frontend…**. Fleet was tested with T3 Code 0.1.16; connected machines can run any OS. No separate Node, Bun, server or MCP setup is needed.
+Use a signed T3 Code app with **View → Use Custom Frontend…**. Run these commands in a terminal.
 
 ```sh
-curl -fsSL https://github.com/Lxvi101/t3-grid/releases/latest/download/install.sh | sh
+git clone https://github.com/hhharryyyyy/t3-grid.git
+cd t3-grid
+T3_APP="/Applications/T3 Code (Nightly).app" ./build.sh
 ```
 
 Save any drafts, then in T3 Code choose **View → Use Custom Frontend…**. Press **⌘⇧G**, enter `~/.t3/frontends/t3-fleet`, and choose **Trust and Use**. Custom frontends get T3 Code's desktop permissions, so only trust code you have reviewed.
-
-The installer keeps the source at `~/.t3/frontend-src/fleet` and installs an updater that rebuilds Fleet when T3 Code changes. To skip the updater, replace `sh` above with `sh -s -- --no-updater`. If your app is not in `/Applications`, set `T3_APP` to its absolute path before running `sh`.
 
 ## Use Fleet
 
@@ -51,14 +49,6 @@ Each ring at the top right is one provider account. Fleet shows the limits T3 re
 
 ## Update or uninstall
 
-When a newer release is out, Fleet shows **Update to …** next to its name. Click it to run the install command on this Mac; T3 Code then reloads Fleet. Fleet checks GitHub's release list at most every six hours, when you open it. You can also run the install command again yourself. Either way, it preserves your canvas and refuses to overwrite local source changes. If you still see the old interface, press **⌘⇧R** in T3 Code.
-
-To uninstall, first choose **View → Restore Bundled Frontend**, then run:
-
-```sh
-curl -fsSL https://github.com/Lxvi101/t3-grid/releases/latest/download/install.sh | sh -s -- --uninstall
-```
-
-This removes the built frontend and updater, but leaves the source checkout and canvas data. Canvas data is local to this Mac and can be lost if app storage is cleared. T3 Code updates can break custom frontends; restore the bundled frontend if Fleet stops working.
+This fork skips upstream release prompts. In the checkout, run `git pull --ff-only` and repeat the build after updating Fleet or T3. To stop using Fleet, choose **View → Restore Bundled Frontend**. The build command leaves the signed app intact and installs no background job.
 
 [MIT license](LICENSE) applies to Fleet's customizations; T3 Code has its own terms.

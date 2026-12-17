@@ -10,10 +10,6 @@ trap 'rm -rf "$temp"' EXIT
 export HOME="$temp/home"
 mkdir -p "$HOME/.t3/userdata"
 git clone --quiet --bare "$src" "$temp/remote.git"
-# The tag the installer defaults to, so a version bump needs no test edit.
-tag=$(sed -n 's/^version=${FLEET_VERSION:-\(.*\)}$/\1/p' install.sh)
-test -n "$tag"
-git -C "$temp/remote.git" tag -f "$tag" HEAD >/dev/null
 export FLEET_REPO="$temp/remote.git"
 target="$HOME/.t3/frontends/t3-fleet"
 settings="$HOME/.t3/userdata/desktop-settings.json"
@@ -24,8 +20,11 @@ refused() { if sh "$src/install.sh" "$@" > "$temp/out" 2>&1; then cat "$temp/out
 run --no-updater
 test -s "$target/index.html"
 grep -q "View → Use Custom Frontend" "$temp/out"
-test "$(git -C "$HOME/.t3/frontend-src/fleet" rev-parse HEAD)" = "$(git -C "$temp/remote.git" rev-parse "$tag^{commit}")"
-echo "Fresh install builds the tagged release and explains activation"
+test "$(git -C "$HOME/.t3/frontend-src/fleet" rev-parse HEAD)" = "$(git -C "$temp/remote.git" rev-parse main)"
+echo "Fresh install builds the fork branch and explains activation"
+
+(FLEET_REPO="$temp/other.git" refused --no-updater)
+grep -q "uses another remote" "$temp/out"
 
 printf '{"customFrontend":{"directory":"%s"}}\n' "$target" > "$settings"
 run --no-updater

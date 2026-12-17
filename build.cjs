@@ -58,19 +58,10 @@ const previous = stage + "-previous";
 try {
   copyAssets(client, stage);
   const revision = Date.now().toString(36);
-  // The release this checkout is, as the installer of that release names it.
-  let fleetVersion = "";
-  try {
-    fleetVersion =
-      fs
-        .readFileSync(path.join(__dirname, "install.sh"), "utf8")
-        .match(/^version=\$\{FLEET_VERSION:-(v[\w.-]+)\}$/m)?.[1] || "";
-  } catch {}
   const { chatFiles, importMap, entry, revisedEntry, revisedMain } = require("./bridge.cjs")(
     stage,
     revision,
     html,
-    fleetVersion,
   );
   // Every local module Fleet imports. The check below fails the build if an
   // import is missing here, instead of shipping a frontend that can't load.

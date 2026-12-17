@@ -1,20 +1,20 @@
 #!/bin/sh
 # Fleet Canvas for T3 Code: install, update or remove.
 #
-#   curl -fsSL https://github.com/Lxvi101/t3-grid/releases/latest/download/install.sh | sh
+#   sh install.sh
 #
-# Options (after `sh -s --` when piped):
+# Options:
 #   --no-updater   don't rebuild Fleet automatically when T3 Code updates
 #   --uninstall    remove the updater and the built frontend
 #   --help         show this help
 # Environment:
-#   FLEET_VERSION  release tag or branch to install (default: this release)
+#   FLEET_VERSION  release tag or branch to install (default: main)
 #   T3_APP         T3 Code app bundle (default: /Applications/T3 Code (Beta).app)
 #   FLEET_DIR      where the source checkout lives (default: ~/.t3/frontend-src/fleet)
 set -eu
 
-version=${FLEET_VERSION:-v1.4.0}
-repo=${FLEET_REPO:-https://github.com/Lxvi101/t3-grid.git}
+version=${FLEET_VERSION:-main}
+repo=${FLEET_REPO:-https://github.com/hhharryyyyy/t3-grid.git}
 dir=${FLEET_DIR:-"$HOME/.t3/frontend-src/fleet"}
 app=${T3_APP:-"/Applications/T3 Code (Beta).app"}
 target="$HOME/.t3/frontends/t3-fleet"
@@ -44,10 +44,10 @@ for arg in "$@"; do
     --uninstall) action=uninstall ;;
     -h | --help)
       say "Fleet Canvas installer $version for T3 Code on macOS."
-      say "Install:   curl -fsSL https://github.com/Lxvi101/t3-grid/releases/latest/download/install.sh | sh"
-      say "Options:   --no-updater, --uninstall (pass after 'sh -s --' when piping)"
+      say "Install:   sh install.sh"
+      say "Options:   --no-updater, --uninstall"
       say "Settings:  FLEET_VERSION, T3_APP, FLEET_DIR"
-      say "The old standalone dashboard lives on https://github.com/Lxvi101/t3-grid/tree/legacy"
+      say "The old standalone dashboard lives on https://github.com/hhharryyyyy/t3-grid/tree/legacy"
       exit 0
       ;;
     *) fail "Unknown option $arg. Try --help." ;;
@@ -96,6 +96,8 @@ checkout_version() {
 }
 
 if [ -d "$dir/.git" ]; then
+  [ "$(git -C "$dir" remote get-url origin)" = "$repo" ] ||
+    fail "$dir uses another remote. Set FLEET_DIR to a separate directory for this fork."
   [ -z "$(git -C "$dir" status --porcelain)" ] ||
     fail "$dir has local changes. Commit or stash them, then run the installer again."
   if branch=$(git -C "$dir" symbolic-ref --quiet --short HEAD 2>/dev/null); then
@@ -147,4 +149,4 @@ else
 fi
 say ""
 say "Update: run the same command again."
-say "Remove: curl -fsSL https://github.com/Lxvi101/t3-grid/releases/latest/download/install.sh | sh -s -- --uninstall"
+say "Remove: sh install.sh --uninstall"
