@@ -49,10 +49,30 @@ module.exports = function attach(directory, revision, html, fleetVersion = "") {
       throw Error("T3 Code frontend changed. Check Fleet binding " + pattern);
     return value;
   }
+  // The one store namespace that `source` reads `atom` from, however it reads
+  // it (`.get(x.atom)`, `e(x.atom)`, `.subscribe(x.atom, …)`). Two different
+  // namespaces are as fatal as none: Fleet would bind a guess.
+  function owner(source, atom) {
+    const pattern = new RegExp("(?<![\\w$.])([\\w$]+)\\." + atom + "(?![\\w$])", "g");
+    const names = new Set([...source.matchAll(pattern)].map((m) => m[1]));
+    if (names.size !== 1)
+      throw Error("T3 Code frontend changed. Check Fleet binding " + pattern + " (" + names.size + " candidates)");
+    return [...names][0];
+  }
+  // The one chunk that passes `test`. Rolldown names shared chunks after
+  // whichever module lands first, so T3 renames them between releases.
+  function chunkWhere(test, binding) {
+    const found = files.filter(
+      (f) => f.endsWith(".js") && test(fs.readFileSync(path.join(assets, f), "utf8"), f),
+    );
+    if (found.length !== 1)
+      throw Error("T3 Code frontend changed. Check Fleet binding " + binding + " (" + found.length + " chunks)");
+    return found[0];
+  }
   const store = match(js, /([\w$]+)\.get\([\w$]+\.identitiesAtom\)\.find/);
   const machines = match(js, /\.get\(([\w$]+)\.identitiesAtom\)\.find/);
   const threads = match(js, /\.get\(([\w$]+)\.quietThreadShellsAtom\)/);
-  const projects = match(js, /\.get\(([\w$]+)\.projectsAtom\)/);
+  const projects = owner(js, "projectsAtom");
   const status = match(
     js,
     /=([\w$]+)\([\w$]+\);[\w$]+===.ready.&&[\w$]+\.latestRun\?\.status===.failed./,
@@ -62,24 +82,31 @@ module.exports = function attach(directory, revision, html, fleetVersion = "") {
     /=([\w$]+)\.load\(\);if\([\w$]+\)\{let [\w$]+=[\w$]+\.routesById/,
   );
   const families = match(js, /,([\w$]+)\.familyAtom\([\w$]+\.environmentId,/);
-  const chunk = match(js, /from.\.\/(collapsible-[\w-]+\.js)/);
-  const deps = fs.readFileSync(path.join(assets, chunk), "utf8");
-  const detail = match(
-    deps,
-    /([\w$]+)\.quietThreadAtom\([\w$]+\)\)\?\.projection\.subagents/,
+  // The shared chunk main imports that reads thread subagents:
+  // `collapsible-*` until 0.1.16, `issuePresentation-*` in later nightlies.
+  const subagents = /([\w$]+)\.quietThreadAtom\([\w$]+\)\)\?\.projection\.subagents/;
+  const chunk = chunkWhere(
+    (code, f) => f !== main && js.includes('from"./' + f + '"') && subagents.test(code),
+    subagents,
   );
+  const deps = fs.readFileSync(path.join(assets, chunk), "utf8");
+  const detail = match(deps, subagents);
   const exported = match(
     deps,
     new RegExp("[,{]" + detail.replaceAll("$", "\\$") + " as ([\\w$]+)[,}]"),
   );
   const config = match(js, /\.get\(([\w$]+)\.configValueAtom\(/);
   // Bind the same reactive, file-inclusive status query used by T3's changes panel.
-  const chatFile = files.find((f) => /^ChatView-[\w-]+\.js$/.test(f));
-  const chat = fs.readFileSync(path.join(assets, chatFile), "utf8");
-  const vcs = match(
-    chat,
-    /([\w$]+)\.status\(\{environmentId:[\w$]+,input:\{cwd:[\w$]+,omitWorkingTreeFiles:!1/,
+  // That chunk also renders the embedded side thread. It was `ChatView-*`
+  // until 0.1.16 and is `ThreadRouteView-*` in later nightlies.
+  const changes =
+    /([\w$]+)\.status\(\{environmentId:[\w$]+,input:\{cwd:[\w$]+,omitWorkingTreeFiles:!1/;
+  const chatFile = chunkWhere(
+    (code) => changes.test(code) && code.includes("routeKind:`server`,embedded:"),
+    changes,
   );
+  const chat = fs.readFileSync(path.join(assets, chatFile), "utf8");
+  const vcs = match(chat, changes);
   const git = match(
     chat,
     new RegExp("[,{]([\\w$]+) as " + vcs.replaceAll("$", "\\$") + "[,}]"),
@@ -193,8 +220,14 @@ module.exports = function attach(directory, revision, html, fleetVersion = "") {
   // T3's visit tracker marks a thread read while its chat is on screen. In a
   // Fleet card it only runs while someone uses the chat. Without it the card
   // still works; it just reads updates as they arrive, as before.
-  const tracker = chat.match(
-    /function ([\w$]+)\(e\)\{return [\w$]+\([\w$]+\([\w$]+\(\)\)\(e\.threadRef\)\),[\w$]+\(e\.threadRef\),null\}/,
+  // Later nightlies compile it with React Compiler's memo cache.
+  const tracker = (
+    chat.match(
+      /function ([\w$]+)\(e\)\{return [\w$]+\([\w$]+\([\w$]+\(\)\)\(e\.threadRef\)\),[\w$]+\(e\.threadRef\),null\}/,
+    ) ||
+    chat.match(
+      /function ([\w$]+)\(e\)\{let t=\(0,[\w$]+\.c\)\(2\),n;return t\[0\]===e\.threadRef\?n=t\[1\]:\(n=[\w$]+\(e\.threadRef\),t\[0\]=e\.threadRef,t\[1\]=n\),[\w$]+\(n\),[\w$]+\(e\.threadRef\),null\}/,
+    )
   )?.[1];
   const trackerCall = tracker
     ? new RegExp("\\(0,([\\w$]+)\\.jsx\\)\\(" + escaped(tracker) + ",\\{threadRef:", "g")
@@ -264,22 +297,37 @@ ${quietVisits ? `const fleetVisit = fleetVisitTracker(${react}, ${tracker});` : 
       /([\w$]+)\(\{access:[\w$]+,threadId:[\w$]+\.threadId,tabId:[\w$]+\.tabId,maxWidth:/,
     ),
   );
-  const server = readChunk("ServerUpdateAction");
-  const devices = exportName(
-    server.code.slice(server.code.lastIndexOf("export{")),
-    match(
-      server.code,
-      /let [\w$]+=([\w$]+)\.state\(\{environmentId:[\w$]+,input:\{\}\}\);return [\w$]+\.getNodes\(\)\.has/,
-    ),
-  );
+  // T3's device and scratch-project helpers live in one module: the
+  // ServerUpdateAction chunk until 0.1.16, main in later nightlies.
+  const deviceState =
+    /let [\w$]+=([\w$]+)\.state\(\{environmentId:[\w$]+,input:\{\}\}\);return [\w$]+\.getNodes\(\)\.has/;
+  const serverFile = chunkWhere((code) => deviceState.test(code), deviceState);
+  const server = {
+    file: serverFile,
+    code: fs.readFileSync(path.join(assets, serverFile), "utf8"),
+  };
+  const serverExports = server.code.slice(server.code.lastIndexOf("export{"));
+  // How the link appended to main reaches one of that module's locals.
+  const fromServer = (local) =>
+    server.file === main ? local : "server." + exportName(serverExports, local);
+  const devices = fromServer(match(server.code, deviceState));
   const device = readChunk("DeviceStreamView");
-  const deviceAccess = imported(
+  const renew = match(
     device.code,
-    match(
-      device.code,
-      /renewAccess:\(\)=>([\w$]+)\([\w$]+\.environmentId,[\w$]+\.hostId\)/,
-    ),
+    /renewAccess:\(\)=>([\w$]+)\([\w$]+\.environmentId,[\w$]+\.hostId\)/,
   );
+  const access = [
+    ...device.code.matchAll(/import\{([^}]*)\}from"\.\/([^"]+)"/g),
+  ].flatMap(([, names, from]) =>
+    names
+      .split(",")
+      .map((s) => s.trim().split(/\s+as\s+/))
+      .filter(([e, l = e]) => l === renew)
+      .map(([e]) => ({ from, exported: e })),
+  );
+  if (access.length !== 1 || access[0].from !== server.file)
+    throw Error("T3 Code frontend changed. Check Fleet binding renewAccess in " + device.file);
+  const deviceAccess = fromServer(imported(serverExports, access[0].exported));
   const stream = match(
     device.code,
     /([\w$]+)\(\{environmentId:[\w$]+\.environmentId,hostId:[\w$]+\.hostId,platform:[\w$]+\.platform,deviceId:[\w$]+\.deviceId,access:/,
@@ -320,18 +368,15 @@ ${quietVisits ? `const fleetVisit = fleetVisitTracker(${react}, ${tracker});` : 
         at > 0 && server.code.slice(start, at).includes("registry")
           ? server.code.slice(start).match(/^function ([\w$]+)\(/)?.[1]
           : null;
-      const scratchExport =
-        scratch &&
-        server.code
-          .slice(server.code.lastIndexOf("export{"))
-          .match(
-            new RegExp("[,{]" + escaped(scratch) + " as ([\\w$]+)[,}]"),
-          )?.[1];
+      let scratchRef = null;
+      try {
+        scratchRef = scratch && fromServer(scratch);
+      } catch {}
       draftImport = `, import("./${name}")`;
       sessions =
         `newThread: (ref, options) => draft.${exported}(${router})(ref, options),` +
-        (scratchExport
-          ? ` scratch: env => server.${scratchExport}({ environments: () => [], primaryEnvironmentId: () => null, registry: ${store}, handleNewThread: async () => null }).openScratchProject(env),`
+        (scratchRef
+          ? ` scratch: env => ${scratchRef}({ environments: () => [], primaryEnvironmentId: () => null, registry: ${store}, handleNewThread: async () => null }).openScratchProject(env),`
           : "");
       break;
     }
@@ -364,12 +409,12 @@ ${quietVisits ? `const fleetVisit = fleetVisitTracker(${react}, ${tracker});` : 
   if (!shellOpen) console.warn("Fleet: T3's open-in-editor action changed; the Git panel can't open folders");
   const link = `
 ;import { mountChat as fleetMountChat, engageChat as fleetEngageChat } from "${inline}";
-Promise.all([import("/board-${revision}.js"), import("./${chunk}"), import("./${server.file}")${draftImport}]).then(([ui, deps, server, draft]) =>
+Promise.all([import("/board-${revision}.js"), import("./${chunk}"), ${server.file === main ? "null" : `import("./${server.file}")`}${draftImport}]).then(([ui, deps, server, draft]) =>
   ui.install({ mountChat: fleetMountChat, engageChat: fleetEngageChat, store: ${store}, machines: ${machines}, threads: ${threads}, projects: ${projects},
     aggregateUsage: rows => deps.${aggregate}(rows, ${version}),
     previews: ${previews}, runtimeId: ${runtimeId},
     loadBrowser: () => import("./${browser.file}").then(m => ({access:m.${browserAccess}, painter:m.${painter}, connect:m.${connect}})),
-    devices: server.${devices}, deviceAccess: server.${deviceAccess}, loadDevice: () => import("./${device.file}"),
+    devices: ${devices}, deviceAccess: ${deviceAccess}, loadDevice: () => import("./${device.file}"),
     fleetVersion: ${JSON.stringify(fleetVersion)}, providerIcons: ${JSON.stringify(icons)},
     ${gpu} ${commands} ${shell} ${sessions} ${shellOpen} status: ${status}, router: ${router}, families: ${families}, config: ${config}, git: deps.${git}, detail: deps.${exported} })
 ).catch(error => console.error("Fleet unavailable", error));
