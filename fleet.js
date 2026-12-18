@@ -223,6 +223,7 @@ export function install(api) {
       <button data-action="note" title="Add a sticky note" aria-label="Add a sticky note">${svg("note")}<span>Note</span></button>
       <button data-action="machines" aria-label="Machine resources" title="Machine resources" aria-pressed="false">${svg("computer")}<span>Machines</span></button>
       </div>
+      <label class="find">${svg("search")}<input type="search" placeholder="Find a thread" aria-label="Find a thread" aria-keyshortcuts="/" autocomplete="off" spellcheck="false"><kbd>/</kbd><button type="button" data-action="clearSearch" title="Clear search" aria-label="Clear search">${svg("close")}</button></label>
       <button class="rings" data-action="usage" aria-label="Usage limits by account" aria-pressed="false" title="Usage and provider limits">${svg("usage")}</button>
     </header>
     <aside class="usage explorer" hidden><div class="bar"><strong class="explorer-title">Project</strong>${button("explorer", "close", "Close project explorer")}</div><div class="explorer-report"></div></aside>
@@ -240,8 +241,7 @@ export function install(api) {
     </footer>`;
   const $ = (s) => dialog.querySelector(s),
     board = $(".board"),
-    // There's no thread search on the canvas. Filters that read it see "".
-    search = { value: "", oninput: null, focus() {} },
+    search = $(".find input"),
     machine = $("select"),
     empty = $(".empty");
   const { store, machines, projects, threads, detail, families, router } = api;
@@ -3918,10 +3918,16 @@ export function install(api) {
     plus: () => zoom(z * 1.2),
     reset: () => zoom(1),
     recent: () => {
-      if (search.value) search.value = "";
-      else setScope(scope === "home" ? "7d" : "home");
+      if (search.value) return actions.clearSearch();
+      setScope(scope === "home" ? "7d" : "home");
       auto = true;
       render();
+    },
+    // From the clear button, typing picks up where it was.
+    clearSearch: (b) => {
+      search.value = "";
+      search.oninput();
+      if (b) search.focus();
     },
   };
   dialog.addEventListener("click", (e) => {
@@ -3956,10 +3962,33 @@ export function install(api) {
     auto = true;
     render();
   };
+  // Matches fit the view. Clearing brings back the scope's saved view.
   search.oninput = () => {
-    auto = true;
+    if (search.value) auto = true;
+    else restore();
     render();
   };
+  // Escape closes the topmost layer, then clears the search, then leaves.
+  function stepBack() {
+    if (peek) closePeek();
+    else if (expandedTile) expandTile(expandedTile, false);
+    else if (pop) {
+      if (pop.expanded) resizePanel(false);
+      else closePanel();
+    } else if (!$(".attention").hidden) actions.attention();
+    else if (exploring) closeExplorer();
+    else if (!$(".machines").hidden) actions.machines();
+    else if (!$(".quota").hidden) actions.usage();
+    else if (search.value) actions.clearSearch();
+    else dialog.close();
+  }
+  // With focus outside the board, Escape reaches the dialog as a cancel.
+  // Chrome lets a page keep the dialog open only once per user gesture.
+  dialog.addEventListener("cancel", (e) => {
+    if (!e.cancelable) return;
+    e.preventDefault();
+    stepBack();
+  });
   dialog.addEventListener("keydown", (e) => {
     // ⌘N: a new session from anywhere on the board, inline chats included.
     // Terminals keep it.
@@ -3989,45 +4018,21 @@ export function install(api) {
     }
     if (e.key === "Escape") {
       e.preventDefault();
-      if (peek) {
-        closePeek();
-        return;
-      }
-      if (expandedTile) {
-        expandTile(expandedTile, false);
-        return;
-      }
-      if (pop) {
-        if (pop.expanded) resizePanel(false);
-        else closePanel();
-        return;
-      }
-      if (!$(".attention").hidden) {
-        actions.attention();
-        return;
-      }
-      if (exploring) {
-        closeExplorer();
-        return;
-      }
-      if (!$(".machines").hidden) {
-        actions.machines();
-        return;
-      }
-      if (!$(".quota").hidden) {
-        actions.usage();
-        return;
-      }
-      dialog.close();
+      stepBack();
       return;
     }
     if (
-      e.target.closest("input,textarea,select") ||
+      e.target.closest("input,textarea,select,[contenteditable]") ||
       e.ctrlKey ||
       e.metaKey ||
       e.altKey
     )
       return;
+    if (e.key === "/") {
+      e.preventDefault();
+      search.focus();
+      search.select();
+    }
     if (e.key === "f") actions.fit();
     if (e.key === "+" || e.key === "=") actions.plus();
     if (e.key === "-") actions.minus();

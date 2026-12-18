@@ -109,12 +109,69 @@ window.rows=rows;window.hosts=hosts;
     assert.equal(await page.locator(".node").count(), 3);
     await page.getByLabel("Filter by machine").selectOption("");
     assert.equal(await page.locator(".empty").isVisible(), false);
-    assert.equal(await page.getByPlaceholder("Find a thread").count(), 0, "no thread search on the canvas");
     await page.evaluate(() => {
       rows[2].title = "Review sync changes";
       notify.forEach((f) => f());
     });
     await page.getByText("Review sync changes").waitFor();
+    // Find a thread: / from the canvas, matches within the scope, a clear
+    // button, and Escape clears before it leaves Fleet.
+    {
+      const find = page.getByRole("searchbox", { name: "Find a thread" });
+      const clear = page.getByRole("button", { name: "Clear search" });
+      const cards = async () => (await page.locator(".node strong").allTextContents()).sort();
+      const pressed = () => page.locator("[data-scope][aria-pressed=true]").textContent();
+      const home = await cards();
+      await page.getByRole("button", { name: "Live" }).click();
+      await page.waitForTimeout(250);
+      const live = await cards();
+      assert.ok(live.length < home.length + 1 && live.length > 1, "Live shows running threads");
+      assert.equal(await clear.isVisible(), false, "nothing to clear yet");
+      await page.locator("#t3-fleet").focus();
+      await page.keyboard.press("/");
+      assert.equal(await find.evaluate((el) => el === document.activeElement), true, "/ focuses the search");
+      await page.keyboard.type("sync");
+      await page.waitForFunction(() => document.querySelectorAll(".node").length === 1);
+      assert.deepEqual(await cards(), ["Review sync changes"]);
+      assert.equal(await pressed(), "Live", "searching keeps the scope");
+      // Needs input lists every request, whatever the search shows.
+      await page.keyboard.type("x");
+      await page.locator(".empty").waitFor();
+      assert.equal(await page.locator(".empty strong").textContent(), "No matching threads");
+      await page.getByText("1 needs input").click();
+      assert.deepEqual(await page.locator(".requests button strong").allTextContents(), ["Review sync changes"]);
+      await page.keyboard.press("Escape");
+      await page.locator(".attention").waitFor({ state: "hidden" });
+      assert.equal(await find.inputValue(), "syncx", "Escape closed the panel first");
+      await page.locator(".empty button", { hasText: "Clear search" }).click();
+      await page.locator(".empty").waitFor({ state: "hidden" });
+      assert.equal(await find.inputValue(), "");
+      await page.waitForFunction((n) => document.querySelectorAll(".node").length === n, live.length);
+      assert.deepEqual(await cards(), live, "clearing returns to the same scope");
+      assert.equal(await pressed(), "Live");
+      // The clear button shows with a query and keeps typing in the field.
+      await find.fill("card");
+      await page.waitForFunction(() => document.querySelectorAll(".node").length === 1);
+      assert.equal(await page.locator(".find kbd").isVisible(), false);
+      await clear.click();
+      assert.equal(await find.inputValue(), "");
+      assert.equal(await find.evaluate((el) => el === document.activeElement), true);
+      assert.equal(await clear.isVisible(), false);
+      await page.waitForFunction((n) => document.querySelectorAll(".node").length === n, live.length);
+      assert.deepEqual(await cards(), live);
+      // Escape clears an active query and keeps Fleet open; with none left
+      // it would leave.
+      await find.fill("sync");
+      await page.waitForFunction(() => document.querySelectorAll(".node").length === 1);
+      await page.keyboard.press("Escape");
+      assert.equal(await find.inputValue(), "");
+      assert.equal(await page.locator("dialog[open]").count(), 1, "Fleet stays open");
+      await page.waitForFunction((n) => document.querySelectorAll(".node").length === n, live.length);
+      assert.deepEqual(await cards(), live);
+      await page.getByRole("button", { name: "Home" }).click();
+      await page.waitForFunction((n) => document.querySelectorAll(".node").length === n, home.length);
+      await find.blur();
+    }
     // Live narrows the board to what is running or waiting on you; Home
     // brings the rest of the workspace back.
     {
@@ -539,8 +596,9 @@ window.rows=rows;window.hosts=hosts;
     // Keystrokes reach the shell in order even when the server answers out of order.
     await page.waitForFunction(() => arrived.includes("ls")); // earlier write settles first
     await page.evaluate(() => (arrived.length = 0));
-    await term.getByLabel("Terminal input").pressSequentially("echo hello world", { delay: 0 });
-    await page.waitForFunction(() => arrived.join("") === "echo hello world", null, { timeout: 4000 });
+    await term.getByLabel("Terminal input").pressSequentially("echo hello / world", { delay: 0 });
+    await page.waitForFunction(() => arrived.join("") === "echo hello / world", null, { timeout: 4000 });
+    assert.equal(await page.getByLabel("Find a thread").inputValue(), "", "/ stays in the terminal");
     // One switch turns every terminal light or dark.
     await term.getByLabel("Light terminal").click();
     await page.waitForFunction(() => document.querySelector(".tile.shell").classList.contains("light"));
@@ -729,6 +787,13 @@ window.rows=rows;window.hosts=hosts;
     await page.waitForFunction(() => window.engaged?.at(-1) === true);
     await page.mouse.move(5, 5);
     await page.waitForFunction(() => window.engaged?.at(-1) === false, null, { timeout: 8000 });
+    // / types in the chat instead of jumping to the search.
+    await chat.locator("textarea").press("/");
+    assert.equal(await chat.locator("textarea").inputValue(), "/", "/ stays in the chat");
+    assert.equal(await page.getByLabel("Find a thread").inputValue(), "");
+    await chat.locator("textarea").fill("");
+    await chat.locator("textarea").blur();
+    await page.waitForFunction(() => window.engaged?.at(-1) === false, null, { timeout: 8000 });
     assert.equal(await root.locator(":scope > p").isVisible(), false);
     // T3's own layers (here a z-index 50 composer) stay under the board.
     await page.evaluate(() => (document.querySelector("[data-slot=sidebar-inset]").style.zIndex = "50"));
@@ -764,6 +829,11 @@ window.rows=rows;window.hosts=hosts;
     assert.equal(await page.evaluate(() => window.chatRef), null);
     assert.equal(await page.locator("#t3-fleet:modal").count(), 1);
     await root.getByLabel("Attach note").click();
+    // / types in a note instead of jumping to the search.
+    await page.getByLabel("Note text").fill("remember thi");
+    await page.getByLabel("Note text").press("/");
+    assert.equal(await page.getByLabel("Note text").inputValue(), "remember thi/");
+    assert.equal(await page.getByLabel("Find a thread").inputValue(), "");
     await page.getByLabel("Note text").fill("remember this");
     await page.getByText("＋ Checklist").click();
     await page.getByLabel("Task", { exact: true }).fill("Do this");

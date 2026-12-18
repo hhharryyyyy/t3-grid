@@ -247,6 +247,25 @@
   border-radius: 4px;
   padding: 1px 5px;
 }
+/* The browser's own cancel button is hard to see; Fleet draws its own. */
+#t3-fleet .find input::-webkit-search-cancel-button {
+  display: none;
+}
+#t3-fleet .find button {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: -5px;
+  border-radius: 6px;
+}
+#t3-fleet .find button svg {
+  width: 14px;
+  height: 14px;
+}
+#t3-fleet .find:has(input:placeholder-shown) button,
+#t3-fleet .find:not(:has(input:placeholder-shown)) kbd {
+  display: none;
+}
 #t3-fleet footer {
   bottom: 0;
   padding: 18px 22px;
