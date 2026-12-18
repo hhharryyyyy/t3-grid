@@ -59,7 +59,8 @@ function client(layout, edit = {}) {
     "DeviceStreamView-A.js":
       `import{Js as se}from"./${server}";` +
       "Y({renewAccess:()=>se(e.environmentId,e.hostId)});" +
-      "st({environmentId:e.environmentId,hostId:e.hostId,platform:e.platform,deviceId:e.deviceId,access:a})",
+      "st({" + (nightly ? "resolve:x," : "") +
+      "environmentId:e.environmentId,hostId:e.hostId,platform:e.platform,deviceId:e.deviceId,access:a})",
     ...(nightly
       ? {}
       : { "ServerUpdateAction-A.js": helpers + "export{yS as Us,DS as Js,JJ as Qq};" }),
