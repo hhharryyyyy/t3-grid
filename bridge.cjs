@@ -330,7 +330,7 @@ ${quietVisits ? `const fleetVisit = fleetVisitTracker(${react}, ${tracker});` : 
   const deviceAccess = fromServer(imported(serverExports, access[0].exported));
   const stream = match(
     device.code,
-    /([\w$]+)\(\{environmentId:[\w$]+\.environmentId,hostId:[\w$]+\.hostId,platform:[\w$]+\.platform,deviceId:[\w$]+\.deviceId,access:/,
+    /([\w$]+)\(\{(?:resolve:[\w$]+,)?environmentId:[\w$]+\.environmentId,hostId:[\w$]+\.hostId,platform:[\w$]+\.platform,deviceId:[\w$]+\.deviceId,access:/,
   );
   // Expose the stream atom only in the staged client. Its finalizer owns teardown.
   fs.appendFileSync(
