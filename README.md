@@ -18,7 +18,7 @@ cd t3-grid
 T3_APP="/Applications/T3 Code (Nightly).app" ./build.sh
 ```
 
-Save any drafts, then in T3 Code choose **View → Use Custom Frontend…**. Press **⌘⇧G**, enter `~/.t3/frontends/t3-fleet`, and choose **Trust and Use**. Custom frontends get T3 Code's desktop permissions, so only trust code you have reviewed.
+Save any drafts, then in T3 Code choose **View → Use Custom Frontend…**. Paste the absolute folder path printed by the build into **Development server URL or build folder** and choose **Trust and Use**. If a folder picker opens, press **⌘⇧G** and enter `~/.t3/frontends/t3-fleet`. Custom frontends get T3 Code's desktop permissions, so only trust code you have reviewed.
 
 ## Use Fleet
 
